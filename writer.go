@@ -5,7 +5,9 @@ import (
 	"bufio"
 	"os"
 	"strconv"
-	// "strings"
+	"errors"
+	"golang.org/x/text/encoding/charmap"
+	"strings"
 )
 
 type X10Writer struct {
@@ -15,7 +17,10 @@ type X10Writer struct {
 	tblName string
 	numLines int
 	numRecs int
-	cols    map[string]int
+
+	colLengths []int
+
+	curCol int
 }
 
 func (p *X10Writer) OpenTable(path string, table string, colNames []string , colTypes []string ,colLengths []int ) error {
@@ -26,6 +31,8 @@ func (p *X10Writer) OpenTable(path string, table string, colNames []string , col
 		return e
 	}
 
+	p.curCol = 0
+
 	p.writer = bufio.NewWriter(p.file)
 
 	p.tblName = table
@@ -33,29 +40,55 @@ func (p *X10Writer) OpenTable(path string, table string, colNames []string , col
 	p.numRecs = 0
 
 	p.meta("mod")
-	p.Raw("YYYY/MM/DD")
-	p.Raw("HH:MM:SS")
-	p.Raw("aligned")
+	p.RawNA("YYYY/MM/DD")
+	p.RawNA("HH:MM:SS")
+	p.RawNA("aligned")
+
+	p.meta("src")
+	p.StringNA("GTFS.de gtfs2vdv 0.1")
+	p.StringNA("2024/02/14")
+	p.StringNA("19:04:22")
 
 	p.meta("chs")
-	p.String("ISO-8859-1")
+	p.StringNA("ISO-8859-1")
+
+	p.meta("ver")
+	p.StringNA("0.1")
+
+	p.meta("ifv")
+	p.StringNA("Version 5.0")
+
+	p.meta("dve")
+	p.StringNA("Konvertierung GTFS auf das OEPNV Datenmodell 5.0")
+
+	p.meta("com")
+	p.StringNA("Produziert von GTFS.de")
+	p.StringNA("Patrick Brosi")
 
 	p.meta("fft")
-	p.String("LIO")
+	p.StringNA("LIO")
 
 	p.meta("  ")
 
 	p.meta("tbl")
-	p.Raw(table)
+	p.RawNA(table)
 
 	p.meta("atr")
 	for _, colName := range colNames {
-		p.Raw(colName)
+		p.RawNA(colName)
 	}
+
+	p.colLengths = make([]int, len(colLengths))
+	copy(p.colLengths, colLengths)
 
 	p.meta("frm")
 	for i, t := range colTypes {
-		p.Raw(t + "[" + strconv.Itoa(colLengths[i]) + "]")
+		if t == "num" {
+			p.RawNA(t + "[" + strconv.Itoa(colLengths[i]) + ".0]")
+		}
+		if t == "char" {
+			p.RawNA(t + "[" + strconv.Itoa(colLengths[i]) + "]")
+		}
 	}
 
 	return nil
@@ -63,10 +96,10 @@ func (p *X10Writer) OpenTable(path string, table string, colNames []string , col
 
 func (p *X10Writer) CloseTable() error {
 	p.meta("end")
-	p.Int(p.numRecs)
+	p.IntNA(p.numRecs)
 	p.meta("  ")
 	p.meta("eof")
-	p.Int(1)
+	p.IntNA(1)
 	p.writer.Flush()
 
 	p.tblName = ""
@@ -88,6 +121,7 @@ func (p *X10Writer) Row() error {
 	}
 	p.numLines += 1
 	p.numRecs += 1
+	p.curCol = 0
 	return nil
 }
 
@@ -101,26 +135,92 @@ func (p *X10Writer) meta(t string) error {
 	return nil
 }
 
-func (p *X10Writer) String(val string) error {
-	fmt.Fprintf(p.writer, "; \"%s\"", val)
+func (p *X10Writer) StringNA(val string) error {
+     val = strings.Replace(val, "\"", "\"\"", -1)
+	 val = "\"" + val + "\""
+
+	 encoder := charmap.ISO8859_1.NewEncoder()
+     enc, err := encoder.Bytes([]byte(val))
+
+     if err != nil {
+         panic(err)
+     }
+
+	fmt.Fprintf(p.writer, "; %s", enc)
 	return nil
 }
 
-func (p *X10Writer) Int(val int) error {
+func (p *X10Writer) IntNA(val int) error {
 	fmt.Fprintf(p.writer, "; %d", val)
 	return nil
 }
 
-func (p *X10Writer) Raw(val string) error {
+func (p *X10Writer) RawNA(val string) error {
 	fmt.Fprintf(p.writer, "; %s", val)
 	return nil
 }
 
-func (p *X10Writer) Bool(val bool) error {
+func (p *X10Writer) BoolNA(val bool) error {
 	if val {
-		fmt.Fprint(p.writer, "; 1")
+		fmt.Fprintf(p.writer, "; %d", "1")
 	} else {
-		fmt.Fprint(p.writer, "; 0")
+		fmt.Fprintf(p.writer, "; %d", "0")
 	}
+	return nil
+}
+
+func (p *X10Writer) String(val string) error {
+     val = strings.Replace(val, "\"", "\"\"", -1)
+	 val = "\"" + val + "\""
+
+	 encoder := charmap.ISO8859_1.NewEncoder()
+     enc, err := encoder.Bytes([]byte(val))
+
+     if err != nil {
+         panic(err)
+     }
+
+	if len(enc) > p.colLengths[p.curCol] + 2{
+		panic(errors.New("Value '" + val + "' too long for field"))
+	}
+
+	l := strconv.Itoa(p.colLengths[p.curCol] + 2)
+
+	fmt.Fprintf(p.writer, "; %" + l + "s", enc)
+	p.curCol += 1
+	return nil
+}
+
+func (p *X10Writer) Int(val int) error {
+	d := strconv.Itoa(val)
+
+	if len(d) > p.colLengths[p.curCol] {
+		panic(errors.New("Value '" + d + "' too long for field"))
+	}
+
+	l := strconv.Itoa(p.colLengths[p.curCol])
+
+	fmt.Fprintf(p.writer, "; %" + l + "s", d)
+	p.curCol += 1
+	return nil
+}
+
+func (p *X10Writer) Raw(val string) error {
+	l := strconv.Itoa(p.colLengths[p.curCol])
+
+	fmt.Fprintf(p.writer, "; %" + l + "s", val)
+	p.curCol += 1
+	return nil
+}
+
+func (p *X10Writer) Bool(val bool) error {
+	l := strconv.Itoa(p.colLengths[p.curCol])
+
+	if val {
+		fmt.Fprintf(p.writer, "; %" + l + "s", "1")
+	} else {
+		fmt.Fprintf(p.writer, "; %" + l + "s", "0")
+	}
+	p.curCol += 1
 	return nil
 }
