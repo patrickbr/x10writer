@@ -100,7 +100,7 @@ func (p *X10Writer) CloseTable() error {
 	p.meta("  ")
 	p.meta("eof")
 	p.IntNA(1)
-	p.writer.Flush()
+	p.Flush()
 
 	p.tblName = ""
 	p.numLines = 0
@@ -110,6 +110,7 @@ func (p *X10Writer) CloseTable() error {
 }
 
 func (p *X10Writer) Flush() {
+	fmt.Fprintf(p.writer, "\r\n")
 	p.writer.Flush()
 }
 
@@ -117,7 +118,7 @@ func (p *X10Writer) Row() error {
 	if p.numLines == 0 {
 		fmt.Fprintf(p.writer, "rec")
 	} else {
-		fmt.Fprintf(p.writer, "\nrec")
+		fmt.Fprintf(p.writer, "\r\nrec")
 	}
 	p.numLines += 1
 	p.numRecs += 1
@@ -129,7 +130,7 @@ func (p *X10Writer) meta(t string) error {
 	if p.numLines == 0 {
 		fmt.Fprintf(p.writer, "%s", t)
 	} else {
-		fmt.Fprintf(p.writer, "\n%s", t)
+		fmt.Fprintf(p.writer, "\r\n%s", t)
 	}
 	p.numLines += 1
 	return nil
@@ -143,6 +144,7 @@ func (p *X10Writer) StringNA(val string) error {
      enc, err := encoder.Bytes([]byte(val))
 
      if err != nil {
+		 fmt.Println(val)
          panic(err)
      }
 
@@ -177,6 +179,7 @@ func (p *X10Writer) String(val string) error {
      enc, err := encoder.Bytes([]byte(val))
 
      if err != nil {
+		 fmt.Println(val)
          panic(err)
      }
 
