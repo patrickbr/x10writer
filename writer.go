@@ -81,6 +81,10 @@ func (p *X10Writer) OpenTable(path string, table string, colNames []string , col
 	p.colLengths = make([]int, len(colLengths))
 	copy(p.colLengths, colLengths)
 
+	if len(colTypes) != len(colLengths) || len(colNames) != len(colTypes) {
+		panic(errors.New("Incorrect cols for table " + table))
+	}
+
 	p.meta("frm")
 	for i, t := range colTypes {
 		if t == "num" {
