@@ -1,4 +1,4 @@
-module patrickbrosi.de/x10writer
+module github.com/patrickbr/x10writer
 
 go 1.23.3
 
